@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>カタン オンライン</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0d1b2a;color:#e8f4fd;min-height:100vh;display:flex;align-items:center;justify-content:center}
+.card{background:#1a2a3a;border:1px solid #2a4a6a;border-radius:16px;padding:2rem;width:min(420px,90vw)}
+h1{font-size:2rem;text-align:center;margin-bottom:.25rem;color:#7dd3fc}
+.subtitle{text-align:center;color:#64748b;margin-bottom:2rem;font-size:.9rem}
+.section-title{font-size:.85rem;font-weight:600;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em;margin-bottom:.5rem}
+input{width:100%;padding:.75rem 1rem;border-radius:8px;border:1px solid #2a4a6a;background:#0d1b2a;color:#e8f4fd;font-size:1rem;margin-bottom:1rem}
+input:focus{outline:none;border-color:#38bdf8}
+button{width:100%;padding:.75rem;border-radius:8px;border:none;font-size:1rem;font-weight:600;cursor:pointer;transition:all .2s}
+.btn-primary{background:#0ea5e9;color:#fff;margin-bottom:.5rem}
+.btn-primary:hover{background:#38bdf8}
+.btn-secondary{background:#1e3a5f;color:#7dd3fc;margin-bottom:.5rem}
+.btn-secondary:hover{background:#2a4a6a}
+.divider{text-align:center;color:#64748b;margin:1rem 0;position:relative}
+.divider::before,.divider::after{content:'';position:absolute;top:50%;width:40%;height:1px;background:#2a4a6a}
+.divider::before{left:0}.divider::after{right:0}
+.error{color:#f87171;font-size:.85rem;margin-top-.5rem;margin-bottom:.5rem}
+.lobby{display:none}
+.player-list{list-style:none;margin:1rem 0}
+.player-list li{padding:.5rem .75rem;background:#0d1b2a;border-radius:6px;margin-bottom:.25rem;display:flex;justify-content:space-between;align-items:center}
+.badge-ready{color:#4ade80;font-size:.8rem}
+.badge-wait{color:#94a3b8;font-size:.8rem}
+.room-id{font-size:1.5rem;font-weight:700;text-align:center;letter-spacing:.2em;color:#38bdf8;background:#0d1b2a;padding:.5rem;border-radius:8px;margin-bottom:1rem;cursor:pointer}
+.room-id:hover::after{content:' コピー'}
+.hint{font-size:.8rem;color:#64748b;text-align:center;margin-bottom:1rem}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>🏝 カタン</h1>
+  <p class="subtitle">オンライン マルチプレイヤー</p>
+
+  <div id="entry">
+    <div class="section-title">プレイヤー名</div>
+    <input id="name-input" placeholder="名前を入力" maxlength="12">
+    <div id="entry-error" class="error"></div>
+    <button class="btn-primary" onclick="createRoom()">ルームを作成する</button>
+    <div class="divider">または</div>
+    <input id="room-input" placeholder="ルームID（5文字）" maxlength="5" style="text-transform:uppercase">
+    <button class="btn-secondary" onclick="joinRoom()">ルームに参加する</button>
+  </div>
+
+  <div class="lobby" id="lobby">
+    <div class="section-title">ルームID（クリックでコピー）</div>
+    <div class="room-id" id="room-id-display" onclick="copyRoomId()"></div>
+    <p class="hint">友達にこのIDを伝えてください（2〜4人）</p>
+    <div class="section-title">参加者</div>
+    <ul class="player-list" id="player-list"></ul>
+    <button class="btn-primary" id="ready-btn" onclick="toggleReady()">準備完了</button>
+    <button class="btn-primary" id="start-btn" onclick="startGame()" style="display:none;background:#16a34a">ゲーム開始</button>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+let myRoomId = '', myPlayerIdx = 0, isReady = false, isHost = false;
+
+function getName() {
+  const n = document.getElementById('name-input').value.trim();
+  if (!n) { document.getElementById('entry-error').textContent = '名前を入力してください'; return null; }
+  return n;
+}
+
+function createRoom() {
+  const name = getName(); if (!name) return;
+  socket.emit('createRoom', { name }, (res) => {
+    if (res.error) { document.getElementById('entry-error').textContent = res.error; return; }
+    myRoomId = res.roomId;
+    myPlayerIdx = 0;
+    isHost = true;
+    showLobby(res.roomId);
+  });
+}
+
+function joinRoom() {
+  const name = getName(); if (!name) return;
+  const roomId = document.getElementById('room-input').value.trim().toUpperCase();
+  if (!roomId) { document.getElementById('entry-error').textContent = 'ルームIDを入力してください'; return; }
+  socket.emit('joinRoom', { roomId, name }, (res) => {
+    if (res.error) { document.getElementById('entry-error').textContent = res.error; return; }
+    myRoomId = res.roomId;
+    myPlayerIdx = res.playerIdx;
+    isHost = myPlayerIdx === 0;
+    showLobby(res.roomId);
+  });
+}
+
+function showLobby(roomId) {
+  document.getElementById('entry').style.display = 'none';
+  document.getElementById('lobby').style.display = 'block';
+  document.getElementById('room-id-display').textContent = roomId;
+  if (isHost) document.getElementById('start-btn').style.display = 'block';
+}
+
+function toggleReady() {
+  isReady = !isReady;
+  socket.emit('setReady', { ready: isReady });
+  document.getElementById('ready-btn').textContent = isReady ? '準備解除' : '準備完了';
+  document.getElementById('ready-btn').style.background = isReady ? '#4ade80' : '#0ea5e9';
+  document.getElementById('ready-btn').style.color = isReady ? '#000' : '#fff';
+}
+
+function copyRoomId() {
+  navigator.clipboard.writeText(myRoomId);
+  document.getElementById('room-id-display').textContent = myRoomId + ' ✓';
+  setTimeout(() => document.getElementById('room-id-display').textContent = myRoomId, 1500);
+}
+
+function startGame() {
+  socket.emit('startGame', (res) => {
+    if (res?.error) alert(res.error);
+  });
+}
+
+socket.on('lobbyUpdate', ({ players }) => {
+  const list = document.getElementById('player-list');
+  list.innerHTML = players.map((p, i) => `
+    <li>${i === 0 ? '👑' : '👤'} ${p.name}
+      <span class="${p.ready ? 'badge-ready' : 'badge-wait'}">${p.ready ? '✓ 準備完了' : '待機中'}</span>
+    </li>`).join('');
+});
+
+socket.on('gameStart', () => {
+  window.location.href = '/game.html?room=' + myRoomId;
+});
+</script>
+</body>
+</html>
